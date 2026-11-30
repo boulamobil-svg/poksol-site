@@ -138,6 +138,38 @@ body.vtc-site { margin: 0; background: var(--vtc-bg, #0c0e1f); color: var(--vtc-
 .vtc-footer a { color: inherit; }
 .vtc-qr { width: 168px; height: 168px; margin-top: 14px; padding: 6px; background: #fff; border: 1px solid #d3e5ff; border-radius: 14px; }
 .vtc-qr svg { display: block; width: 100%; height: 100%; }
+/* véhicules, tarifs, commentaires, photos, questions, mentions et cadrage de la couverture (vtc/blocks.js) */
+.vtc-vehicles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+.vtc-vehicles img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; }
+.vtc-vehicles h3 { margin: 8px 0 2px; font-size: 16px; }
+.vtc-prices { margin: 0 0 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.vtc-prices.is-list { grid-template-columns: 1fr; gap: 0; }
+.vtc-prices > div { padding: 10px 12px; border: 1px solid var(--vtc-border, #e3e9f2); border-radius: 12px; }
+.vtc-prices.is-list > div { display: flex; justify-content: space-between; gap: 14px; border-width: 0 0 1px; border-radius: 0; padding: 10px 0; }
+.vtc-prices dt { font-size: 14px; }
+.vtc-prices dd { margin: 0; font-weight: 800; font-size: 18px; white-space: nowrap; }
+.vtc-reviews { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 14px; }
+.vtc-reviews li { padding-top: 12px; border-top: 1px solid var(--vtc-border, #e3e9f2); }
+.vtc-reviews li.is-hidden p { opacity: .55; }
+.vtc-stars { color: var(--vtc-accent, #f59e2f); letter-spacing: 2px; }
+.vtc-gallery { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.vtc-gallery img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; margin: 0; }
+.vtc-faq, .vtc-legal details { border-top: 1px solid var(--vtc-border, #e3e9f2); }
+.vtc-faq summary, .vtc-legal summary { padding: 12px 0; font-weight: 800; cursor: pointer; }
+.vtc-faq p, .vtc-legal details > p { margin: 0 0 12px; }
+.vtc-legal { margin-top: 16px; scroll-margin-top: 72px; }
+.vtc-legal details:first-of-type { border-top: 0; margin-right: 44px; }
+.vtc-legal dl { margin: 0 0 12px; display: grid; gap: 6px; }
+.vtc-legal dl > div { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.vtc-legal dt { min-width: 190px; font-weight: 700; }
+.vtc-legal dd { margin: 0; }
+.vtc-row { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--vtc-border, #d3e5ff); border-radius: 12px; min-width: 0; }
+.vtc-row .vtc-inline-btn { justify-self: start; }
+.vtc-cover-editor { margin-top: 16px; scroll-margin-top: 72px; }
+.vtc-crop { width: 100%; height: auto; border-radius: 12px; }
+.vtc-crop[hidden], .vtc-crop-tools[hidden] { display: none; }
+.vtc-crop-tools { display: grid; gap: 8px; }
+.vtc-site .vtc-editor input[type="range"] { padding: 0; border: 0; background: transparent; }
 @media (max-width: 760px) {
   /* sur téléphone, Réserver et les contacts restent sous le pouce */
   .vtc-site .vtc-head-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; flex-wrap: nowrap; gap: 8px; margin: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--vtc-surface); color: var(--vtc-surfaceText); border-top: 1px solid var(--vtc-border); }

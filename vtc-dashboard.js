@@ -178,12 +178,15 @@ const PANELS = {
       if (error.reason !== "page_no_form") throw error;
       return `${closedBanner()}${card("Page publique", `<p>Votre société n'a pas encore de formulaire de réservation public : la page publique s'appuie dessus. Ouvrez-le dans l'application, puis revenez ici.</p><div class="quick-links"><a href="${VTC}/settings/public" target="_blank" rel="noopener">Ouvrir l'application</a></div>`)}`;
     }
-    const url = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}vtc/?s=${encodeURIComponent(d.slug)}`;
+    const editUrl = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}vtc/?s=${encodeURIComponent(d.slug)}`;
+    /* l'adresse à partager sur vtc.poksol.com (aperçu avec photo) quand elle est servie ; sinon celle de poksol.com */
+    const served = await fetch(`${VTC}/c/ping`).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    const url = served === "ok" ? `${VTC}/c/${encodeURIComponent(d.slug)}` : editUrl;
     return `
       ${closedBanner()}
       <div class="dashboard-stats">${stat("Page publique", d.page.enabled ? '<span class="vtc-state is-live">En ligne</span>' : '<span class="vtc-state is-warn">Désactivée</span>')}${stat("Actualités", d.posts.length)}${stat("Note des clients", d.rating ? `★ ${d.rating.average} <small class="vtc-muted">(${d.rating.count})</small>` : "—")}</div>
       ${card("Votre page", `<p>Elle se modifie <strong>sur la page elle-même</strong> : ouvrez-la, vous y verrez ce qu'il reste à compléter et un crayon sur chaque bloc.</p>
-        <div class="quick-links"><a href="${esc(url)}" target="_blank" rel="noopener">Ouvrir et modifier ma page</a>${state.admin?.open ? `<a href="#" data-do="togglePage" data-enabled="${d.page.enabled ? "1" : "0"}">${d.page.enabled ? "Désactiver la page" : "Mettre la page en ligne"}</a>` : ""}</div>
+        <div class="quick-links"><a href="${esc(editUrl)}" target="_blank" rel="noopener">Ouvrir et modifier ma page</a>${state.admin?.open ? `<a href="#" data-do="togglePage" data-enabled="${d.page.enabled ? "1" : "0"}">${d.page.enabled ? "Désactiver la page" : "Mettre la page en ligne"}</a>` : ""}</div>
         <p class="vtc-note">Adresse à partager : <code>${esc(url)}</code>. Le bouton « Réserver » de la page mène à votre formulaire.</p>
         <div class="quick-links"><a href="#" data-copy-link="${esc(url)}">Copier le lien</a></div>
         <div class="vtc-qr" data-qr="${esc(url)}" role="img" aria-label="QR code de votre page"></div>`, "poksol.com/vtc")}`;
