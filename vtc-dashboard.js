@@ -29,6 +29,7 @@ const ROLE = { admin: "Administrateur", admin_driver: "Administrateur et chauffe
 const SERVICE = { ride: "Course", disposal: "Mise à disposition", service: "Prestation" };
 const PLAN = { basic: "Essentiel", pro: "Pro", enterprise: "Flotte" };
 const PAY = { carte: "Carte", especes: "Espèces", virement: "Virement", cheque: "Chèque", autre: "Autre" };
+const REFUSAL = { price: "Prix", schedule: "Horaire", other_solution: "Autre solution", other: "Autre" };
 
 const root = document.querySelector("[data-vtc-dashboard]");
 const auth = getAuth(initializeApp(firebaseConfig));
@@ -140,10 +141,11 @@ const PANELS = {
         ${state.admin?.open ? `<button class="client-create-btn button-reset" type="button" data-open="new-quote"><strong>Nouveau devis de prestation</strong></button>` : ""}</div>
       <div class="responsive-table vtc-table">
         <div class="table-row table-head"><span>Date · n°</span><span>Client</span><span>Type</span><span>Montant TTC</span><span>État</span></div>
-        ${rows.map((q) => `<details class="reservation-card"><summary class="table-row"><span>${esc(day(q.createdAt))}<br><small class="vtc-muted">${esc(q.number)}</small></span><span>${esc(q.clientName)}</span><span>${esc(SERVICE[q.serviceType] || q.serviceType)}</span><span class="vtc-money">${money(q.total)}</span><span>${state_(q.status)}</span></summary>
-          <div class="reservation-details">${detail("Prestation / trajet", q.serviceType === "service" ? q.serviceNote || "Prestation" : [q.pickupAddress, q.dropoffAddress].filter(Boolean).join(" → "))}${detail("Date", q.tripDate || "—")}${detail("Envoyé le", when(q.sentAt))}${detail("Valable jusqu'au", day(q.validUntil))}${q.acceptedInternally ? detail("Accepté en interne", `${q.acceptedInternally.reason} (${when(q.acceptedInternally.at)})`, true) : ""}
+        ${rows.map((q) => `<details class="reservation-card"><summary class="table-row"><span>${esc(day(q.createdAt))}<br><small class="vtc-muted">${esc(q.number)}${q.version > 1 ? ` · v${esc(q.version)}` : ""}</small></span><span>${esc(q.clientName)}</span><span>${esc(SERVICE[q.serviceType] || q.serviceType)}</span><span class="vtc-money">${money(q.total)}</span><span>${state_(q.status)}</span></summary>
+          <div class="reservation-details">${detail("Prestation / trajet", q.serviceType === "service" ? q.serviceNote || "Prestation" : [q.pickupAddress, q.dropoffAddress].filter(Boolean).join(" → "))}${detail("Date", q.tripDate || "—")}${detail("Envoyé le", when(q.sentAt))}${detail("Valable jusqu'au", day(q.validUntil))}${q.acceptedInternally ? detail("Accepté en interne", `${q.acceptedInternally.reason} (${when(q.acceptedInternally.at)})`, true) : ""}${q.status === "DEVIS_REFUSE" && (q.refusalReason || q.refusalComment) ? detail("Motif du refus", [REFUSAL[q.refusalReason], q.refusalComment].filter(Boolean).join(" : "), true) : ""}${q.clientMessage ? detail("Message au client", q.clientMessage, true) : ""}
             <div class="reservation-detail-item is-wide"><span>Actions</span><div class="vtc-row-actions">
               ${q.publicToken ? `<a class="vtc-inline-btn" href="${VTC}/quote/${encodeURIComponent(q.publicToken)}" target="_blank" rel="noopener">Page du client</a>` : ""}
+              ${state.admin?.open && revisable(q) ? `<button type="button" data-open="revise-quote" data-id="${esc(q.id)}">Réviser</button>` : ""}
               ${state.admin?.open && q.status === "DEVIS_EN_PREPARATION" ? `<button type="button" data-open="send-quote" data-id="${esc(q.id)}">Envoyer au client</button>` : ""}
               ${state.admin?.open && q.serviceType === "service" && ["DEVIS_EN_PREPARATION", "DEVIS_ENVOYE"].includes(q.status) ? `<button type="button" data-open="accept-quote" data-id="${esc(q.id)}">Accord reçu (téléphone, bon de commande…)</button>` : ""}
               ${state.admin?.open && q.status === "DEVIS_ACCEPTE" && !q.invoiceId ? `<button type="button" data-do="createInvoice" data-id="${esc(q.id)}">Facturer</button>` : ""}
@@ -217,6 +219,8 @@ const PANELS = {
   },
 };
 const detail = (label, value, wide = false) => `<div class="reservation-detail-item${wide ? " is-wide" : ""}"><span>${esc(label)}</span><strong>${esc(value || "—")}</strong></div>`;
+/* the states the server accepts for reviseServiceQuote (quote_revision.js) */
+const revisable = (q) => q.serviceType === "service" && !q.invoiceId && (["DEVIS_REFUSE", "DEVIS_ENVOYE"].includes(q.status) || (q.status === "DEVIS_EN_PREPARATION" && Date.parse(q.validUntil) < Date.now()));
 
 /* ---- les fenêtres (formulaires) */
 function modal(title, body, { wide = false } = {}) {
@@ -238,25 +242,28 @@ const lineRow = (l = { label: "", quantity: 1, unitPrice: "", vatRate: 20 }) => 
   <span class="vtc-line-total vtc-money" data-line-total>—</span>
   <button type="button" class="button-reset vtc-inline-btn" data-remove-line aria-label="Retirer">×</button></div>`;
 
-async function documentForm(kind) {
-  const clients = await view("clients").catch(() => []);
+/* `quote`: the service quote being revised (its client and date stay; lines, note and message change) */
+async function documentForm(kind, quote) {
+  const clients = quote ? [] : await view("clients").catch(() => []);
   const isInvoice = kind === "invoice";
   const body = `<form class="platform-form" data-doc-form data-kind="${kind}">
-    <p class="vtc-note">${isInvoice ? "La facture est émise tout de suite, numérotée par l'application. Indiquez comment le client a donné son accord : c'est écrit au journal." : "Le devis est créé en préparation ; vous l'envoyez ensuite au client, qui l'accepte sur sa page (ou vous notez son accord)."}</p>
-    <div class="form-grid">
+    <p class="vtc-note">${quote ? "Nouvelle version du même devis (même numéro, même lien) : le client ne pourra plus accepter l'offre actuelle. Vous l'envoyez ensuite au client." : isInvoice ? "La facture est émise tout de suite, numérotée par l'application. Indiquez comment le client a donné son accord : c'est écrit au journal." : "Le devis est créé en préparation ; vous l'envoyez ensuite au client, qui l'accepte sur sa page (ou vous notez son accord)."}</p>
+    <div class="form-grid">${quote ? `
+      <label class="wide-field">Note (facultatif)<input name="note" maxlength="300" value="${esc(quote.serviceNote)}" placeholder="Ce qui apparaît sur le document" /></label>
+      <label class="wide-field">Message au client (facultatif)<textarea name="message" maxlength="600" rows="4">${esc(quote.clientMessage)}</textarea></label>` : `
       <label class="wide-field">Client existant<input list="vtc-clients" name="pick" placeholder="Tapez un nom pour pré-remplir…" /><datalist id="vtc-clients">${clients.map((c) => `<option value="${esc(c.name)}" data-id="${esc(c.clientId)}"></option>`).join("")}</datalist></label>
       ${field("Prénom", "firstName", 'autocomplete="off"')}${field("Nom", "lastName", "required")}${field("E-mail", "email", 'type="email"')}${field("Téléphone", "phone")}
       <label class="wide-field"><span class="vtc-check"><input type="checkbox" name="isBusiness" /> Le client est une entreprise (facturation avec SIREN)</span></label>
       <div class="wide-field" data-business hidden><div class="form-grid">${field("Raison sociale", "companyName")}${field("SIREN ou SIRET", "companySiret")}${field("N° TVA (facultatif)", "companyVat")}${field("Adresse de facturation", "billingAddress")}</div></div>
-      ${field("Date de la prestation", "serviceDate", 'type="date"')}${field(isInvoice ? "Accord du client (obligatoire)" : "Note (facultatif)", isInvoice ? "reason" : "note", isInvoice ? 'required placeholder="Accord par téléphone le…, bon de commande n°…"' : 'placeholder="Ce qui apparaît sur le document"')}
+      ${field("Date de la prestation", "serviceDate", 'type="date"')}${field(isInvoice ? "Accord du client (obligatoire)" : "Note (facultatif)", isInvoice ? "reason" : "note", isInvoice ? 'required placeholder="Accord par téléphone le…, bon de commande n°…"' : 'placeholder="Ce qui apparaît sur le document"')}`}
     </div>
     <p class="vtc-lines-head" style="margin-top:14px">Lignes</p>
-    <div class="vtc-lines" data-lines>${lineRow()}</div>
+    <div class="vtc-lines" data-lines>${quote?.lines?.length ? quote.lines.map((l) => lineRow(l)).join("") : lineRow()}</div>
     <button type="button" class="vtc-inline-btn" data-add-line>+ Ajouter une ligne</button>
     <div class="vtc-totals"><span>HT <span class="vtc-money" data-sub>—</span></span><span>TVA <span class="vtc-money" data-vat>—</span></span><strong>TTC <span class="vtc-money" data-total>—</span></strong></div>
-    <div class="vtc-form-actions"><button class="primary-btn button-reset" type="submit">${isInvoice ? "Émettre la facture" : "Créer le devis"}</button><button type="button" class="vtc-inline-btn" data-close>Annuler</button></div>
+    <div class="vtc-form-actions"><button class="primary-btn button-reset" type="submit">${quote ? "Enregistrer la nouvelle version" : isInvoice ? "Émettre la facture" : "Créer le devis"}</button><button type="button" class="vtc-inline-btn" data-close>Annuler</button></div>
     <div data-form-msg></div></form>`;
-  const overlay = modal(isInvoice ? "Nouvelle facture de prestation" : "Nouveau devis de prestation", body, { wide: true });
+  const overlay = modal(quote ? `Réviser le devis ${quote.number} · ${quote.clientName}` : isInvoice ? "Nouvelle facture de prestation" : "Nouveau devis de prestation", body, { wide: true });
   const form = overlay.querySelector("form");
   const totals = () => {
     let sub = 0, vat = 0;
@@ -285,9 +292,16 @@ async function documentForm(kind) {
     e.preventDefault();
     const msg = form.querySelector("[data-form-msg]");
     const lines = [...form.querySelectorAll("[data-line]")].map((row) => ({ label: row.querySelector('[name="label"]').value, quantity: Number(row.querySelector('[name="quantity"]').value), unitPrice: Number(row.querySelector('[name="unitPrice"]').value), vatRate: Number(row.querySelector('[name="vatRate"]').value) }));
-    const client = { firstName: form.firstName.value, lastName: form.lastName.value, email: form.email.value, phone: form.phone.value, ...(form.isBusiness.checked ? { billing: { isBusiness: true, companyName: form.companyName.value, companySiret: form.companySiret.value, companyVat: form.companyVat.value, billingAddress: form.billingAddress.value } } : {}) };
+    const client = quote ? null : { firstName: form.firstName.value, lastName: form.lastName.value, email: form.email.value, phone: form.phone.value, ...(form.isBusiness.checked ? { billing: { isBusiness: true, companyName: form.companyName.value, companySiret: form.companySiret.value, companyVat: form.companyVat.value, billingAddress: form.billingAddress.value } } : {}) };
     msg.innerHTML = `<p class="vtc-note">Enregistrement…</p>`;
     try {
+      if (quote) {
+        const { version } = await act({ action: "reviseServiceQuote", quoteId: quote.id, lines, note: form.note.value, message: form.message.value });
+        overlay.remove();
+        await show("quotes");
+        toast(`Devis ${quote.number} : version ${version} enregistrée.`);
+        return OPEN["send-quote"](quote.id);
+      }
       const r = await act({ action: isInvoice ? "createServiceInvoice" : "createServiceQuote", client, lines, serviceDate: form.serviceDate.value, note: form.note?.value, reason: form.reason?.value });
       overlay.remove();
       toast(isInvoice ? `Facture ${r.invoiceNumber} émise.` : `Devis ${r.quoteNumber} créé. Envoyez-le au client quand il est prêt.`);
@@ -309,6 +323,7 @@ function smallForm(title, fields, onSubmit, submitLabel = "Valider") {
 const OPEN = {
   "new-quote": () => documentForm("quote"),
   "new-invoice": () => documentForm("invoice"),
+  "revise-quote": async (id) => documentForm("quote", (await view("quotes")).find((q) => q.id === id)),
   "send-quote": (id) => smallForm("Envoyer le devis au client", field("Valable (jours)", "validDays", 'type="number" min="1" max="90" value="15"') + `<p class="vtc-note wide-field">Le client reçoit un e-mail avec sa page de devis (s'il a une adresse) ; vous pouvez aussi lui copier le lien « Page du client ».</p>`, async (f) => { await act({ action: "sendQuote", quoteId: id, validDays: Number(f.validDays.value) }); toast("Devis envoyé."); await show("quotes"); }, "Envoyer"),
   "accept-quote": (id) => smallForm("Accord du client reçu", field("Comment le client a donné son accord", "reason", 'required placeholder="Téléphone le 9 nov., bon de commande n° 445…"') + `<p class="vtc-note wide-field">Le devis devient accepté sans passer par sa page ; le motif est écrit au journal. Vous pourrez ensuite facturer.</p>`, async (f) => { await act({ action: "acceptQuoteInternally", quoteId: id, reason: f.reason.value }); toast("Devis accepté."); await show("quotes"); }, "Enregistrer l'accord"),
   pay: (id, btn) => smallForm(`Encaisser ${money(btn.dataset.amount)}`, `<label class="wide-field">Moyen de paiement<select name="method">${Object.entries(PAY).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label><p class="vtc-note wide-field">Le paiement est enregistré comme dans l'application : la facture passe « Payée ».</p>`, async (f) => { await act({ action: "recordPayment", invoiceId: id, method: f.method.value }); toast("Paiement enregistré."); await show("invoices"); }, "Encaisser"),

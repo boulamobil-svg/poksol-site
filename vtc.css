@@ -15,6 +15,8 @@
 .vtc-table.vtc-team .table-row { grid-template-columns: 1.6fr 1.6fr 1fr 0.8fr; }
 .vtc-table .table-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vtc-table .table-row > span.vtc-money { overflow: visible; }
+/* a message typed with line breaks keeps them */
+.vtc-table .reservation-detail-item strong { white-space: pre-line; }
 .vtc-state { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; background: #eef1f5; color: var(--text-muted); }
 .vtc-state.is-live { background: #e6f7ed; color: #0f7b47; }
 .vtc-state.is-warn { background: #fff4e0; color: #9a5b00; }
