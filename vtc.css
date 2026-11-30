@@ -85,3 +85,62 @@
   .vtc-lines-head { display: none; }
   .vtc-table .table-row, .vtc-table.vtc-clients .table-row, .vtc-table.vtc-team .table-row { grid-template-columns: 1fr; }
 }
+
+/* La page publique aux couleurs de la société (posées par vtc/page.js), comme son formulaire de réservation. Tout est limité à .vtc-site. */
+html:has(body.vtc-site) { scroll-behavior: smooth; }
+body.vtc-site { margin: 0; background: var(--vtc-bg, #0c0e1f); color: var(--vtc-text, #f1f3ff); }
+.vtc-site .vtc-cover { background-image: linear-gradient(135deg, var(--vtc-accent), var(--vtc-bg)); background-size: cover; background-position: center; }
+.vtc-site .vtc-head { align-items: flex-start; }
+.vtc-site .vtc-title { flex: 1 1 220px; min-width: 0; padding-top: 10px; }
+.vtc-site .vtc-head-actions { align-self: center; }
+.vtc-site .vtc-nav { scrollbar-width: none; }
+.vtc-site .vtc-head h1 { color: var(--vtc-text); }
+.vtc-site .vtc-head .vtc-headline, .vtc-site .vtc-muted, .vtc-site .vtc-empty, .vtc-site .vtc-note, .vtc-site .vtc-footer { color: var(--vtc-muted); }
+.vtc-site .vtc-logo { position: relative; z-index: 1; object-fit: contain;background: var(--vtc-surface); border-color: var(--vtc-bg); color: var(--vtc-accent); }
+.vtc-site .vtc-rating { color: var(--vtc-accent); text-decoration: none; }
+.vtc-site .vtc-reserve { background: var(--vtc-accent); color: var(--vtc-onAccent); border: 0; font: inherit; font-weight: 800; cursor: pointer; }
+.vtc-action { display: inline-block; padding: 13px 20px; border-radius: 14px; border: 1px solid var(--vtc-border); color: inherit; font-weight: 800; text-decoration: none; text-align: center; }
+.vtc-action:hover { border-color: var(--vtc-accent); }
+.vtc-nav { position: sticky; top: 0; z-index: 4; display: flex; gap: 8px; overflow-x: auto; margin-top: 20px; padding: 10px 0; background: var(--vtc-bg); border-bottom: 1px solid var(--vtc-border); }
+.vtc-nav a { white-space: nowrap; padding: 8px 14px; border-radius: 999px; color: var(--vtc-text); font-weight: 700; text-decoration: none; }
+.vtc-nav a:hover { background: var(--vtc-surface); color: var(--vtc-surfaceText); }
+/* connecté, le bandeau de l'administrateur reste en haut : le menu défile avec la page */
+.vtc-site [data-vtc-admin-bar]:not(:empty) ~ .vtc-public .vtc-nav { position: static; }
+.vtc-site .vtc-column { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.vtc-site .vtc-posts { margin-top: 0; }
+.vtc-posts-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.vtc-posts-head h2 { margin: 0; font-size: 18px; }
+.vtc-site .vtc-card, .vtc-site .vtc-posts { scroll-margin-top: 72px; }
+.vtc-site .vtc-card { background: var(--vtc-surface); color: var(--vtc-surfaceText); border-color: var(--vtc-border); overflow-wrap: anywhere; }
+.vtc-site .vtc-card h2, .vtc-site .vtc-post h3, .vtc-site .vtc-hours dt { color: inherit; }
+.vtc-site .vtc-card .vtc-muted, .vtc-site .vtc-card .vtc-note, .vtc-site .vtc-post time { color: var(--vtc-surfaceMuted); }
+.vtc-site .vtc-card p + p { margin-top: 10px; }
+.vtc-site .vtc-card p a:not(.vtc-action) { color: inherit; font-weight: 700; }
+.vtc-post-tools { position: absolute; top: 14px; right: 14px; }
+.vtc-score strong { font-size: 40px; line-height: 1; color: var(--vtc-accent); }
+.vtc-site .vtc-chips { list-style: none; margin: 0; padding: 0; }
+.vtc-site .vtc-chip { background: transparent; border-color: var(--vtc-border); }
+.vtc-site .vtc-pencil, .vtc-site .vtc-inline-btn, .vtc-site .vtc-row-actions button { background: var(--vtc-surface); color: var(--vtc-surfaceText); border: 1px solid var(--vtc-border); }
+.vtc-site .vtc-pencil:hover { border-color: var(--vtc-accent); background: var(--vtc-surface); }
+.vtc-site .vtc-editor input, .vtc-site .vtc-editor textarea, .vtc-site .vtc-editor select { background: var(--vtc-bg); color: var(--vtc-text); border-color: var(--vtc-border); }
+.vtc-site .vtc-editor [data-suggest], .vtc-site .vtc-editor [data-copy-monday] { justify-self: start; }
+.vtc-day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; }
+.vtc-day legend { float: left; width: 84px; padding: 0; font-weight: 700; font-size: 14px; }
+.vtc-site .vtc-editor .vtc-day select, .vtc-site .vtc-editor .vtc-day input { width: auto; }
+.vtc-times { display: inline-flex; align-items: center; gap: 6px; }
+.vtc-times[hidden] { display: none; }
+.vtc-photo-preview { max-height: 160px; border-radius: 12px; margin-top: 8px; }
+.vtc-todo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: #fff4dd; color: #5a3600; font-size: 14px; }
+.vtc-todo button { padding: 6px 12px; border-radius: 999px; border: 1px solid #d99a2b; background: #fff; color: #5a3600; font: inherit; font-weight: 700; cursor: pointer; }
+.vtc-admin-bar a { color: #fff; font-weight: 700; }
+.vtc-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 20; max-width: min(92vw, 520px); padding: 12px 18px; border-radius: 12px; background: #14110a; color: #fff; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.vtc-footer { margin-top: 32px; text-align: center; font-size: 13px; }
+.vtc-footer a { color: inherit; }
+.vtc-qr { width: 168px; height: 168px; margin-top: 14px; padding: 6px; background: #fff; border: 1px solid #d3e5ff; border-radius: 14px; }
+.vtc-qr svg { display: block; width: 100%; height: 100%; }
+@media (max-width: 760px) {
+  /* sur téléphone, Réserver et les contacts restent sous le pouce */
+  .vtc-site .vtc-head-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; flex-wrap: nowrap; gap: 8px; margin: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--vtc-surface); color: var(--vtc-surfaceText); border-top: 1px solid var(--vtc-border); }
+  .vtc-site .vtc-head-actions a { flex: 1; padding: 13px 8px; text-align: center; }
+  .vtc-site .vtc-public { padding-bottom: 110px; }
+}

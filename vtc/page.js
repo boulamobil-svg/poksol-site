@@ -1,6 +1,8 @@
 /* La page publique d'une société VTC HERO (vtc/?s=<adresse>). Tout le monde la lit par la fonction vtcPublicPage. L'administrateur de la
    société, connecté avec son compte Google Poksol, la modifie sur place : un crayon par bloc, les changements partent à poksolAction et la
-   page se recharge. Rien n'est public tant que la page est désactivée ; l'administrateur la voit quand même, avec un bandeau. */
+   page se recharge. Rien n'est public tant que la page est désactivée ; l'administrateur la voit quand même, avec un bandeau qui dit aussi
+   ce qu'il reste à compléter. Un bloc vide n'est pas montré aux visiteurs. Les couleurs sont celles que la société a choisies dans
+   l'application, calculées comme sur son formulaire de réservation. */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js";
 
@@ -16,6 +18,11 @@ const FUNCTIONS = "https://europe-west9-vtc-hero-prod.cloudfunctions.net";
 const VTC = "https://vtc.poksol.com";
 const SERVICES = { transfer: "Trajets de A à B", airport: "Aéroports", station: "Gares", disposal: "Mise à disposition", event: "Événements, mariages", business: "Déplacements professionnels", tourism: "Excursions, tourisme", night: "Service de nuit", luggage: "Bagages volumineux", child_seat: "Siège enfant", pmr: "Accès PMR", pets: "Animaux acceptés" };
 const DAYS = [["mon", "Lundi"], ["tue", "Mardi"], ["wed", "Mercredi"], ["thu", "Jeudi"], ["fri", "Vendredi"], ["sat", "Samedi"], ["sun", "Dimanche"]];
+/* Les textes proposés à la société qui n'a encore rien écrit : elle les adapte avant d'enregistrer. */
+const SUGGESTED = {
+  headline: "Votre chauffeur privé, sur réservation",
+  description: (name) => `${name} vous propose un service de voiture avec chauffeur sur réservation.\n\nIndiquez votre adresse, votre horaire et le nombre de passagers dans le formulaire : nous vous répondons pour confirmer votre course.`,
+};
 
 const slug = (new URLSearchParams(location.search).get("s") || "").trim().toLowerCase();
 const main = document.querySelector("[data-vtc-page]");
@@ -27,6 +34,43 @@ const esc = (v = "") => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<
 const hours = (v) => (v === "closed" ? "Fermé" : v === "24h" ? "24 h / 24" : v.replace("-", " – "));
 const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 const date = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { dateStyle: "long" }) : "");
+/* Le numéro tel que WhatsApp le veut (indicatif sans « + ») ; un numéro français à 10 chiffres prend le 33. '' quand ce n'est pas un numéro. */
+const waNumber = (phone) => {
+  let digits = String(phone || "").replace("(0)", "").replace(/[^\d+]/g, "");
+  if (digits.startsWith("+")) digits = digits.slice(1);
+  else if (digits.startsWith("00")) digits = digits.slice(2);
+  else if (digits.length === 10 && digits.startsWith("0")) digits = `33${digits.slice(1)}`;
+  return /^\d{8,15}$/.test(digits) ? digits : "";
+};
+
+/* ---- les couleurs : les mêmes calculs que l'application (shared/brand_color.dart, app/theme.dart) */
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, t) => `#${rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * t).toString(16).padStart(2, "0")).join("")}`;
+const luminance = (hex) => {
+  const [r, g, b] = rgb(hex).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+const textOn = (background) => (luminance(background) < 0.4 ? "#FFFFFF" : "#14110A");
+function palette(brand = {}) {
+  const [accent, bg, text, surface, surfaceText] = ["color", "background", "text", "surface", "surfaceText"].map((key) => (/^#[0-9a-f]{6}$/i.test(brand[key] || "") ? brand[key] : ""));
+  /* aucune couleur choisie : le thème de la plateforme, bleu nuit et orange */
+  const platform = !accent && !bg && !text && !surface && !surfaceText;
+  const c = { accent: accent || "#F59E2F", bg: bg || "#0C0E1F" };
+  c.text = platform ? "#F1F3FF" : text || textOn(c.bg);
+  c.surface = platform ? "#14172E" : surface || mix(c.bg, c.text, 0.09);
+  c.surfaceText = surfaceText || (contrast(c.text, c.surface) >= 4.5 ? c.text : textOn(c.surface));
+  c.onAccent = platform ? "#2B1700" : textOn(c.accent);
+  c.muted = platform ? "#D2D7EE" : mix(c.text, c.bg, 0.18);
+  c.surfaceMuted = mix(c.surfaceText, c.surface, 0.18);
+  c.border = platform ? "#2E3458" : mix(c.bg, c.text, 0.22);
+  return c;
+}
+function paint(brand) {
+  const colors = palette(brand);
+  Object.entries(colors).forEach(([name, value]) => document.body.style.setProperty(`--vtc-${name}`, value));
+  document.body.style.colorScheme = luminance(colors.bg) < 0.4 ? "dark" : "light";
+}
 
 async function loadPublic() {
   const r = await fetch(`${FUNCTIONS}/vtcPublicPage?s=${encodeURIComponent(slug)}`);
@@ -52,47 +96,104 @@ async function loadAdmin() {
   } catch { return null; }
 }
 const act = (body) => api("poksolAction", { method: "POST", body }).then((r) => r.result);
+/* Le lien des avis Google et le bouton WhatsApp existent quand la fonction de VTC HERO les connaît : sinon ils ne sont pas proposés. */
+const supportsReviews = () => "googleReviewUrl" in (state.admin?.page || {});
 
 /* La page vue par l'administrateur, même désactivée, a la forme de la page publique. */
 function adminAsPublic(a) {
-  return { slug: a.slug, name: a.name, brand: { color: a.brand.color, logoUrl: a.brand.logoUrl }, ...a.page, phone: a.page.showPhone ? "(votre téléphone)" : "", email: a.page.showEmail ? "(votre e-mail)" : "", rating: a.rating, posts: a.posts, reservePath: `/reserve/${a.slug}`, hidden: !a.page.enabled };
+  return { slug: a.slug, name: a.name, brand: a.brand, ...a.page, phone: a.page.showPhone ? "(votre téléphone)" : "", email: a.page.showEmail ? "(votre e-mail)" : "", rating: a.rating, posts: a.posts, reservePath: `/reserve/${a.slug}`, hidden: !a.page.enabled };
+}
+
+/* Ce qui rend la page complète : le crayon qui le remplit, son nom, ce qui est déjà là. */
+function checklist() {
+  const page = state.admin.page;
+  return [
+    ["cover", "photo de couverture", page.coverUrl],
+    ["headline", "accroche", page.headline],
+    ["description", "présentation", page.description],
+    ["services", "services", page.services?.length],
+    ["zone", "zone desservie", page.zone],
+    ["hours", "horaires", Object.keys(page.hours || {}).length],
+    ["contact", "téléphone ou e-mail", page.showPhone || page.showEmail],
+    ...(supportsReviews() ? [["reviews", "lien de vos avis Google", page.googleReviewUrl]] : []),
+  ];
 }
 
 function render() {
   const p = state.page;
-  const edit = state.editing && state.admin;
+  const edit = Boolean(state.editing && state.admin);
   if (!p) {
+    paint();
     main.innerHTML = `<p class="vtc-empty"><strong>Cette société n'a pas encore de page.</strong><br>${slug ? `Vous pouvez réserver directement : <a href="${VTC}/reserve/${encodeURIComponent(slug)}">formulaire de réservation</a>.` : "Aucune société indiquée."}</p>`;
     return;
   }
   document.title = `${p.name} | Poksol`;
-  document.documentElement.style.setProperty("--vtc-accent", p.brand?.color || "#1976f3");
-  const pencil = (what, label) => (edit ? `<button class="vtc-pencil" type="button" data-edit="${what}" aria-label="${esc(label)}" title="${esc(label)}">✎</button>` : "");
+  paint(p.brand);
+  const pencil = (what, label) => (edit && what ? `<button class="vtc-pencil" type="button" data-edit="${what}" aria-label="${esc(label)}" title="${esc(label)}">✎</button>` : "");
+  const hint = (text) => `<p class="vtc-muted">${esc(text)}</p>`;
+  /* un bloc vide : l'administrateur en modification voit ce qu'il peut y mettre, le visiteur ne le voit pas */
+  const block = (id, title, filled, body, what, label) => (filled || edit ? `<section class="vtc-card" id="${id}">${pencil(what, label)}<h2>${esc(title)}</h2>${body}</section>` : "");
+
+  const reserve = `${VTC}${esc(p.reservePath)}`;
+  const tel = String(p.phone || "").replace(/[^\d+]/g, "");
+  const wa = waNumber(p.whatsapp);
+  const posts = p.posts || [];
+  const days = DAYS.filter(([d]) => p.hours?.[d]);
+  const hasReviews = Boolean(p.rating || p.googleReviewUrl);
+  const score = p.rating ? p.rating.average.toLocaleString("fr-FR") : "";
+  const googleButton = p.googleReviewUrl
+    ? `<p><a class="vtc-action" href="${esc(p.googleReviewUrl)}" target="_blank" rel="noopener noreferrer">Voir ou laisser un avis sur Google</a></p>`
+    : edit && supportsReviews() ? hint("Ajoutez le lien de vos avis Google : vos visiteurs pourront les lire et en laisser un.") : "";
+  const nav = [["presentation", "Présentation", p.description], ["services", "Services", p.services?.length], ["avis", "Avis", hasReviews], ["actualites", "Actualités", posts.length], ["contact", "Contact", true]].filter(([, , shown]) => shown);
+
   main.innerHTML = `
-    <header class="vtc-cover" style="${p.coverUrl ? `background-image:url('${esc(p.coverUrl)}')` : ""}">${edit ? `<button class="vtc-inline-btn vtc-edit-cover" type="button" data-edit="cover">📷 Photo de couverture</button>` : ""}</header>
+    <header class="vtc-cover" style="${p.coverUrl ? `background-image:url('${esc(p.coverUrl)}')` : ""}">${edit ? `<button class="vtc-inline-btn vtc-edit-cover" type="button" data-edit="cover">${p.coverUrl ? "Changer la photo" : "Ajouter une photo de couverture"}</button>` : ""}</header>
     <div class="vtc-head">
-      ${p.brand?.logoUrl ? `<img class="vtc-logo" src="${esc(p.brand.logoUrl)}" alt="" />` : `<div class="vtc-logo">${esc(initials(p.name))}</div>`}
-      <div><h1>${esc(p.name)}</h1><p class="vtc-headline">${esc(p.headline || (edit ? "Ajoutez une accroche" : ""))} ${pencil("headline", "Modifier l'accroche")}</p>${p.rating ? `<span class="vtc-rating">★ ${p.rating.average} <span class="vtc-muted">· ${p.rating.count} avis</span></span>` : ""}</div>
-      <div class="vtc-head-actions"><a class="vtc-reserve" href="${VTC}${esc(p.reservePath)}">Réserver</a></div>
+      ${p.brand?.logoUrl ? `<img class="vtc-logo" src="${esc(p.brand.logoUrl)}" alt="Logo ${esc(p.name)}" />` : `<div class="vtc-logo">${esc(initials(p.name))}</div>`}
+      <div class="vtc-title"><h1>${esc(p.name)}</h1>${p.headline || edit ? `<p class="vtc-headline">${esc(p.headline || "Ajoutez une accroche")} ${pencil("headline", "Modifier l'accroche")}</p>` : ""}${p.rating ? `<a class="vtc-rating" href="#avis">★ ${score} <span class="vtc-muted">· ${p.rating.count} avis</span></a>` : ""}</div>
+      <div class="vtc-head-actions"><a class="vtc-reserve" href="${reserve}">Réserver</a>${/\d{6}/.test(tel) ? `<a class="vtc-action" href="tel:${esc(tel)}">Appeler</a>` : ""}${wa ? `<a class="vtc-action" href="https://wa.me/${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</div>
     </div>
+    <nav class="vtc-nav" aria-label="Sections de la page">${nav.map(([id, label]) => `<a href="#${id}">${label}</a>`).join("")}</nav>
     <div class="vtc-grid">
-      <div>
-        <section class="vtc-card">${pencil("description", "Modifier la présentation")}<h2>Présentation</h2><p>${esc(p.description || (edit ? "Présentez votre société : depuis quand, vos véhicules, ce qui vous distingue." : "—"))}</p></section>
-        <section class="vtc-posts">
-          <div class="reservations-head" style="margin:0"><h2 style="margin:0">Actualités</h2>${edit ? `<button class="vtc-inline-btn" type="button" data-edit="new-post">+ Publier</button>` : ""}</div>
-          ${(p.posts || []).map((post) => `<article class="vtc-card vtc-post">${edit ? `<div class="vtc-row-actions" style="position:absolute;top:14px;right:14px"><button type="button" data-edit="post" data-id="${esc(post.id)}">Modifier</button><button type="button" class="is-danger" data-edit="delete-post" data-id="${esc(post.id)}">Supprimer</button></div>` : ""}<time>${esc(date(post.createdAt))}</time>${post.title ? `<h3>${esc(post.title)}</h3>` : ""}${post.text ? `<p>${esc(post.text)}</p>` : ""}${post.photoUrl ? `<img src="${esc(post.photoUrl)}" alt="" loading="lazy" />` : ""}</article>`).join("") || `<p class="vtc-muted">${edit ? "Aucune actualité : publiez la première." : "Pas encore d'actualité."}</p>`}
-        </section>
+      <div class="vtc-column">
+        ${block("presentation", "Présentation", p.description, p.description ? `<p>${esc(p.description)}</p>` : hint("Présentez votre société : depuis quand, vos véhicules, ce qui vous distingue."), "description", "Modifier la présentation")}
+        ${block("avis", "Avis des clients", hasReviews, `${p.rating ? `<p class="vtc-score"><strong>${score}</strong> sur 5 · ${p.rating.count} avis</p><p class="vtc-muted">Notes données par des clients après leur course.</p>` : edit ? hint("Les notes de vos clients s'afficheront ici après leurs courses.") : ""}${googleButton}`, supportsReviews() ? "reviews" : "", "Lien des avis Google")}
+        ${posts.length || edit ? `<section class="vtc-posts" id="actualites">
+          <div class="vtc-posts-head"><h2>Actualités</h2>${edit ? `<button class="vtc-inline-btn" type="button" data-edit="new-post">+ Publier</button>` : ""}</div>
+          ${posts.map((post) => `<article class="vtc-card vtc-post">${edit ? `<div class="vtc-row-actions vtc-post-tools"><button type="button" data-edit="post" data-id="${esc(post.id)}">Modifier</button><button type="button" class="is-danger" data-edit="delete-post" data-id="${esc(post.id)}">Supprimer</button></div>` : ""}<time>${esc(date(post.createdAt))}</time>${post.title ? `<h3>${esc(post.title)}</h3>` : ""}${post.text ? `<p>${esc(post.text)}</p>` : ""}${post.photoUrl ? `<img src="${esc(post.photoUrl)}" alt="" loading="lazy" />` : ""}</article>`).join("") || hint("Aucune actualité : publiez la première.")}
+        </section>` : ""}
       </div>
-      <aside>
-        <section class="vtc-card">${pencil("services", "Modifier les services")}<h2>Services</h2>${(p.services || []).length ? `<div class="vtc-chips">${p.services.map((s) => `<span class="vtc-chip">${esc(SERVICES[s] || s)}</span>`).join("")}</div>` : `<p class="vtc-muted">${edit ? "Cochez vos services." : "—"}</p>`}</section>
-        <section class="vtc-card" style="margin-top:16px">${pencil("zone", "Modifier la zone")}<h2>Zone desservie</h2><p>${esc(p.zone || (edit ? "Ex. : Nice, Monaco, aéroport de Nice Côte d'Azur" : "—"))}</p></section>
-        <section class="vtc-card" style="margin-top:16px">${pencil("hours", "Modifier les horaires")}<h2>Horaires</h2>${Object.keys(p.hours || {}).length ? `<dl class="vtc-hours">${DAYS.filter(([d]) => p.hours[d]).map(([d, l]) => `<dt>${l}</dt><dd>${esc(hours(p.hours[d]))}</dd>`).join("")}</dl>` : `<p class="vtc-muted">${edit ? "Indiquez vos horaires." : "Sur réservation."}</p>`}</section>
-        <section class="vtc-card" style="margin-top:16px">${pencil("contact", "Choisir les coordonnées affichées")}<h2>Contact</h2>${p.phone ? `<p>📞 <a href="tel:${esc(p.phone.replace(/\s+/g, ""))}">${esc(p.phone)}</a></p>` : ""}${p.email ? `<p>✉️ <a href="mailto:${esc(p.email)}">${esc(p.email)}</a></p>` : ""}${p.address ? `<p class="vtc-muted">${esc(p.address)}</p>` : ""}${!p.phone && !p.email ? `<p class="vtc-muted">${edit ? "Choisissez ce qui s'affiche." : "Par le formulaire de réservation."}</p>` : ""}</section>
+      <aside class="vtc-column">
+        ${block("services", "Services", p.services?.length, p.services?.length ? `<ul class="vtc-chips">${p.services.map((s) => `<li class="vtc-chip">${esc(SERVICES[s] || s)}</li>`).join("")}</ul>` : hint("Cochez vos services."), "services", "Modifier les services")}
+        ${block("zone", "Zone desservie", p.zone, p.zone ? `<p>${esc(p.zone)}</p>` : hint("Ex. : Nice, Monaco, aéroport de Nice Côte d'Azur"), "zone", "Modifier la zone")}
+        ${block("horaires", "Horaires", days.length, days.length ? `<dl class="vtc-hours">${days.map(([d, l]) => `<dt>${l}</dt><dd>${esc(hours(p.hours[d]))}</dd>`).join("")}</dl>` : hint("Indiquez vos horaires."), "hours", "Modifier les horaires")}
+        ${block("contact", "Contact", true, `${p.phone ? `<p>${tel ? `<a href="tel:${esc(tel)}">${esc(p.phone)}</a>` : esc(p.phone)}</p>` : ""}${p.email ? `<p><a href="mailto:${esc(p.email)}">${esc(p.email)}</a></p>` : ""}${p.address ? `<p class="vtc-muted">${esc(p.address)}</p>` : ""}<p><a href="${reserve}">Réserver en ligne</a></p>${edit && !p.phone && !p.email ? hint("Choisissez ce qui s'affiche.") : ""}`, "contact", "Choisir les coordonnées affichées")}
       </aside>
-    </div>`;
-  bar.innerHTML = state.admin ? `<div class="vtc-admin-bar"><strong>${p.hidden ? "Votre page est désactivée : vous seul la voyez." : "Votre page est en ligne."}</strong>
+    </div>
+    <footer class="vtc-footer">Page propulsée par <a href="${new URL("../", location.href).href}">Poksol</a></footer>`;
+  renderBar();
+}
+
+function renderBar() {
+  if (!state.admin) { bar.innerHTML = ""; return; }
+  const hidden = state.page.hidden;
+  const items = checklist();
+  const missing = items.filter(([, , done]) => !done);
+  const percent = Math.round(((items.length - missing.length) / items.length) * 100);
+  bar.innerHTML = `<div class="vtc-admin-bar"><strong>${hidden ? "Votre page est désactivée : vous seul la voyez." : "Votre page est en ligne."}</strong>
       ${state.editing ? `<button type="button" data-bar="view">Voir comme un visiteur</button>` : `<button type="button" class="is-primary" data-bar="edit">Modifier la page</button>`}
-      <button type="button" data-bar="toggle">${p.hidden ? "Mettre en ligne" : "Désactiver"}</button><a href="../vtc-dashboard.html" style="color:#fff;font-weight:700">Dashboard</a></div>` : "";
+      <button type="button" data-bar="toggle">${hidden ? "Mettre en ligne" : "Désactiver"}</button><a href="../vtc-dashboard.html">Dashboard</a></div>
+    ${missing.length ? `<div class="vtc-todo"><span>Page complète à <strong>${percent} %</strong>. À faire :</span>${missing.map(([what, label]) => `<button type="button" data-todo="${what}">${esc(label)}</button>`).join("")}</div>` : ""}`;
+}
+
+/* ---- les messages, sans fenêtre du navigateur */
+function toast(text) {
+  document.querySelector("[data-vtc-toast]")?.remove();
+  const el = Object.assign(document.createElement("div"), { className: "vtc-toast", textContent: text });
+  el.dataset.vtcToast = "";
+  el.setAttribute("role", "alert");
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
 }
 
 /* ---- les éditeurs en place */
@@ -101,7 +202,7 @@ function editor(section, bodyHtml, onSave) {
   section.querySelectorAll(".vtc-pencil, [data-edit]").forEach((b) => (b.style.display = "none"));
   const form = document.createElement("form");
   form.className = "vtc-editor";
-  form.innerHTML = `${bodyHtml}<div class="vtc-form-actions"><button class="primary-btn button-reset" type="submit">Enregistrer</button><button type="button" class="vtc-inline-btn" data-cancel>Annuler</button></div><div data-msg></div>`;
+  form.innerHTML = `${bodyHtml}<div class="vtc-form-actions"><button class="vtc-reserve" type="submit">Enregistrer</button><button type="button" class="vtc-inline-btn" data-cancel>Annuler</button></div><div data-msg role="status"></div>`;
   section.appendChild(form);
   form.querySelector("[data-cancel]").onclick = () => render();
   form.onsubmit = async (e) => {
@@ -110,65 +211,111 @@ function editor(section, bodyHtml, onSave) {
     try { await onSave(form); await refresh(); } catch (error) { form.querySelector("[data-msg]").innerHTML = `<p class="vtc-error">${esc(error.message)}</p>`; }
   };
   form.querySelector("input, textarea, select")?.focus();
+  return form;
 }
 const setPage = (page) => act({ action: "setPublicPage", page });
 async function pickImage(kind) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = Object.assign(document.createElement("input"), { type: "file", accept: "image/*" });
     input.onchange = async () => {
-      const file = input.files[0];
-      if (!file) return resolve(null);
-      /* redimensionnée dans le navigateur (1600 px au plus, JPEG), puis envoyée à la fonction qui la range dans le Storage de la société */
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-      const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-      resolve(await act({ action: "uploadImage", kind, contentType: "image/jpeg", data: dataUrl.split(",")[1] }));
+      try {
+        const file = input.files[0];
+        if (!file) return resolve(null);
+        toast("Envoi de la photo…");
+        /* redimensionnée dans le navigateur (1600 px au plus, JPEG), puis envoyée à la fonction qui la range dans le Storage de la société */
+        const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Cette image n'est pas lisible : choisissez une photo JPEG ou PNG."); });
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = Object.assign(document.createElement("canvas"), { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        resolve(await act({ action: "uploadImage", kind, contentType: "image/jpeg", data: dataUrl.split(",")[1] }));
+        document.querySelector("[data-vtc-toast]")?.remove();
+      } catch (error) { reject(error); }
     };
     input.click();
   });
 }
+
+/* Les horaires : pour chaque jour un choix, et deux heures quand la société est ouverte. */
+function hoursFields(saved) {
+  return DAYS.map(([d, label]) => {
+    const value = saved[d] || "";
+    const mode = value.includes("-") ? "open" : value;
+    const [from, to] = mode === "open" ? value.split("-") : ["08:00", "20:00"];
+    return `<fieldset class="vtc-day" data-day="${d}"><legend>${label}</legend>
+      <select name="${d}" aria-label="${label}">${[["", "Non précisé"], ["open", "Ouvert"], ["24h", "24 h / 24"], ["closed", "Fermé"]].map(([v, t]) => `<option value="${v}" ${mode === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <span class="vtc-times" ${mode === "open" ? "" : "hidden"}><input type="time" name="${d}_from" value="${esc(from)}" aria-label="${label}, début" /> à <input type="time" name="${d}_to" value="${esc(to)}" aria-label="${label}, fin" /></span></fieldset>`;
+  }).join("") + `<button type="button" class="vtc-inline-btn" data-copy-monday>Copier le lundi sur tous les jours</button>`;
+}
+function hoursValue(form) {
+  return Object.fromEntries(DAYS.map(([d, label]) => {
+    const mode = form[d].value;
+    if (mode !== "open") return [d, mode];
+    const from = form[`${d}_from`].value, to = form[`${d}_to`].value;
+    if (!from || !to) throw new Error(`Indiquez l'heure de début et de fin du ${label.toLowerCase()}.`);
+    return [d, `${from}-${to}`];
+  }));
+}
+/* Un champ texte, avec la proposition de départ à portée de bouton. */
+function textEditor(section, field, label, current, suggestion) {
+  const input = field === "description" ? `<textarea name="v" maxlength="2000">${esc(current)}</textarea>` : `<input name="v" maxlength="120" value="${esc(current)}" />`;
+  const form = editor(section, `<label>${label}${input}</label><button type="button" class="vtc-inline-btn" data-suggest>Proposer un texte</button>`, (f) => setPage({ [field]: f.v.value }));
+  form.querySelector("[data-suggest]").onclick = () => { if (!form.v.value.trim() || confirm("Remplacer votre texte par la proposition ?")) form.v.value = suggestion; };
+}
+
 const EDIT = {
   cover: async () => { const img = await pickImage("cover"); if (img) { await setPage({ coverUrl: img.url }); await refresh(); } },
-  headline: (el) => editor(el.closest(".vtc-head > div"), `<label>Accroche (une ligne)<input name="v" maxlength="120" value="${esc(state.admin.page.headline)}" /></label>`, (f) => setPage({ headline: f.v.value })),
-  description: (el) => editor(el.closest(".vtc-card"), `<label>Présentation<textarea name="v" maxlength="2000">${esc(state.admin.page.description)}</textarea></label>`, (f) => setPage({ description: f.v.value })),
-  zone: (el) => editor(el.closest(".vtc-card"), `<label>Zone desservie<input name="v" maxlength="200" value="${esc(state.admin.page.zone)}" /></label>`, (f) => setPage({ zone: f.v.value })),
+  headline: (el) => textEditor(el.closest(".vtc-title"), "headline", "Accroche (une ligne)", state.admin.page.headline, SUGGESTED.headline),
+  description: (el) => textEditor(el.closest(".vtc-card"), "description", "Présentation", state.admin.page.description, SUGGESTED.description(state.page.name)),
+  zone: (el) => editor(el.closest(".vtc-card"), `<label>Zone desservie<input name="v" maxlength="200" value="${esc(state.admin.page.zone)}" placeholder="Nice, Monaco, aéroport de Nice Côte d'Azur" /></label>`, (f) => setPage({ zone: f.v.value })),
   services: (el) => editor(el.closest(".vtc-card"), Object.entries(SERVICES).map(([k, v]) => `<label class="vtc-check"><input type="checkbox" name="s" value="${k}" ${state.admin.page.services.includes(k) ? "checked" : ""} /> ${v}</label>`).join(""), (f) => setPage({ services: [...f.querySelectorAll('[name="s"]:checked')].map((i) => i.value) })),
-  hours: (el) => editor(el.closest(".vtc-card"), DAYS.map(([d, l]) => `<label>${l}<select name="${d}">${[["", "Non précisé"], ["24h", "24 h / 24"], ["closed", "Fermé"], ["06:00-22:00", "06:00 – 22:00"], ["07:00-20:00", "07:00 – 20:00"], ["08:00-20:00", "08:00 – 20:00"], ["08:00-00:00", "08:00 – 00:00"]].map(([v, t]) => `<option value="${v}" ${(state.admin.page.hours[d] || "") === v ? "selected" : ""}>${t}</option>`).join("")}<option value="custom">Autre…</option></select></label>`).join("") + `<p class="vtc-note">« Autre » : saisissez ensuite HH:MM-HH:MM dans la case qui apparaît.</p>`, (f) => setPage({ hours: Object.fromEntries(DAYS.map(([d]) => [d, f[d].value === "custom" ? (f[`${d}_c`]?.value || "") : f[d].value])) })),
-  contact: (el) => editor(el.closest(".vtc-card"), `<label class="vtc-check"><input type="checkbox" name="phone" ${state.admin.page.showPhone ? "checked" : ""} /> Afficher le téléphone de la société</label><label class="vtc-check"><input type="checkbox" name="email" ${state.admin.page.showEmail ? "checked" : ""} /> Afficher l'adresse e-mail</label><p class="vtc-note">L'adresse postale vient de votre fiche société ; les visiteurs peuvent toujours réserver par le formulaire.</p>`, (f) => setPage({ showPhone: f.phone.checked, showEmail: f.email.checked })),
+  hours: (el) => {
+    const form = editor(el.closest(".vtc-card"), hoursFields(state.admin.page.hours || {}), (f) => setPage({ hours: hoursValue(f) }));
+    const showTimes = (day) => { day.querySelector(".vtc-times").hidden = day.querySelector("select").value !== "open"; };
+    form.addEventListener("change", (e) => { if (e.target.tagName === "SELECT") showTimes(e.target.closest("[data-day]")); });
+    form.querySelector("[data-copy-monday]").onclick = () => DAYS.slice(1).forEach(([d]) => {
+      ["", "_from", "_to"].forEach((part) => { form[`${d}${part}`].value = form[`mon${part}`].value; });
+      showTimes(form[d].closest("[data-day]"));
+    });
+  },
+  contact: (el) => editor(el.closest(".vtc-card"), `<label class="vtc-check"><input type="checkbox" name="phone" ${state.admin.page.showPhone ? "checked" : ""} /> Afficher le téléphone de la société</label>${supportsReviews() ? `<label class="vtc-check"><input type="checkbox" name="whatsapp" ${state.admin.page.showWhatsapp ? "checked" : ""} /> Bouton WhatsApp sur ce numéro</label>` : ""}<label class="vtc-check"><input type="checkbox" name="email" ${state.admin.page.showEmail ? "checked" : ""} /> Afficher l'adresse e-mail</label><p class="vtc-note">Le numéro, l'e-mail et l'adresse viennent de votre fiche société ; les visiteurs peuvent toujours réserver par le formulaire.</p>`, (f) => setPage({ showPhone: f.phone.checked, showEmail: f.email.checked, ...(f.whatsapp ? { showWhatsapp: f.whatsapp.checked } : {}) })),
+  reviews: (el) => editor(el.closest(".vtc-card"), `<label>Lien de vos avis Google<input name="v" type="url" maxlength="500" value="${esc(state.admin.page.googleReviewUrl)}" placeholder="https://g.page/r/…/review" /></label><p class="vtc-note">Où le trouver : ouvrez votre fiche d'établissement Google, « Lire les avis », puis « Obtenir plus d'avis », et copiez le lien. Laissez vide pour retirer le bouton.</p>`, (f) => setPage({ googleReviewUrl: f.v.value.trim() })),
   "new-post": (el) => postEditor(el.closest(".vtc-posts"), null),
   post: (el) => postEditor(el.closest(".vtc-post"), state.admin.posts.find((p) => p.id === el.dataset.id)),
   "delete-post": async (el) => { if (confirm("Supprimer cette actualité ?")) { await act({ action: "deletePost", postId: el.dataset.id }); await refresh(); } },
 };
 function postEditor(section, post) {
   let photoUrl = post?.photoUrl || "";
-  editor(section, `<label>Titre<input name="title" maxlength="120" value="${esc(post?.title || "")}" /></label><label>Texte<textarea name="text" maxlength="3000">${esc(post?.text || "")}</textarea></label><div class="vtc-row-actions"><button type="button" class="vtc-inline-btn" data-photo>📷 ${photoUrl ? "Changer la photo" : "Ajouter une photo"}</button>${photoUrl ? `<button type="button" class="vtc-inline-btn" data-nophoto>Retirer la photo</button>` : ""}</div><div data-photo-preview>${photoUrl ? `<img src="${esc(photoUrl)}" alt="" style="max-height:160px;border-radius:12px;margin-top:8px" />` : ""}</div>`, async (f) => {
+  const preview = () => (photoUrl ? `<img src="${esc(photoUrl)}" alt="" class="vtc-photo-preview" />` : "");
+  const form = editor(section, `<label>Titre<input name="title" maxlength="120" value="${esc(post?.title || "")}" /></label><label>Texte<textarea name="text" maxlength="3000">${esc(post?.text || "")}</textarea></label><div class="vtc-row-actions"><button type="button" class="vtc-inline-btn" data-photo>${photoUrl ? "Changer la photo" : "Ajouter une photo"}</button>${photoUrl ? `<button type="button" class="vtc-inline-btn" data-nophoto>Retirer la photo</button>` : ""}</div><div data-photo-preview>${preview()}</div>`, async (f) => {
     const body = { title: f.title.value, text: f.text.value, photoUrl };
     await act(post ? { action: "updatePost", postId: post.id, post: body } : { action: "addPost", post: body });
   });
-  const form = section.querySelector("form");
-  form.querySelector("[data-photo]").onclick = async () => { const img = await pickImage("post"); if (img) { photoUrl = img.url; form.querySelector("[data-photo-preview]").innerHTML = `<img src="${esc(photoUrl)}" alt="" style="max-height:160px;border-radius:12px;margin-top:8px" />`; } };
+  form.querySelector("[data-photo]").onclick = async () => { try { const img = await pickImage("post"); if (img) { photoUrl = img.url; form.querySelector("[data-photo-preview]").innerHTML = preview(); } } catch (error) { toast(error.message); } };
   form.querySelector("[data-nophoto]")?.addEventListener("click", () => { photoUrl = ""; form.querySelector("[data-photo-preview]").innerHTML = ""; });
 }
-main.addEventListener("change", (e) => {
-  /* horaires « Autre » : une case libre apparaît sous le jour */
-  if (e.target.tagName === "SELECT" && e.target.value === "custom" && !e.target.parentElement.querySelector(`[name="${e.target.name}_c"]`)) {
-    e.target.insertAdjacentHTML("afterend", `<input name="${e.target.name}_c" placeholder="HH:MM-HH:MM" pattern="\\d{2}:\\d{2}-\\d{2}:\\d{2}" style="margin-top:6px" />`);
-  }
-});
 main.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-edit]");
   if (!btn || !state.admin) return;
   e.preventDefault();
-  try { await EDIT[btn.dataset.edit]?.(btn); } catch (error) { alert(error.message); }
+  try { await EDIT[btn.dataset.edit]?.(btn); } catch (error) { toast(error.message); }
 });
 bar.addEventListener("click", async (e) => {
+  const todo = e.target.closest("[data-todo]");
+  if (todo) {
+    /* la liste « à faire » ouvre le bloc concerné, en modification */
+    state.editing = true;
+    render();
+    const target = main.querySelector(`[data-edit="${todo.dataset.todo}"]`);
+    target?.scrollIntoView({ block: "center" });
+    target?.click();
+    return;
+  }
   const b = e.target.closest("[data-bar]");
   if (!b) return;
   if (b.dataset.bar === "edit") { state.editing = true; render(); }
   if (b.dataset.bar === "view") { state.editing = false; render(); }
-  if (b.dataset.bar === "toggle") { try { await setPage({ enabled: Boolean(state.page.hidden) }); await refresh(); } catch (error) { alert(error.message); } }
+  if (b.dataset.bar === "toggle") { try { await setPage({ enabled: Boolean(state.page.hidden) }); await refresh(); } catch (error) { toast(error.message); } }
 });
 
 async function refresh() {
@@ -183,9 +330,9 @@ async function refresh() {
 }
 const started = (user) => (async () => {
   state.user = user;
-  try { await refresh(); } catch (error) { main.innerHTML = `<p class="vtc-empty">${esc(error.message)}</p>`; }
+  try { await refresh(); } catch (error) { paint(); main.innerHTML = `<p class="vtc-empty">${esc(error.message)}</p>`; }
   /* un lien « se connecter » discret pour l'administrateur qui arrive sur sa page sans être connecté */
-  if (!user && state.page) main.insertAdjacentHTML("beforeend", `<p class="vtc-empty" style="padding-top:24px"><small><a href="#" data-admin-login>Vous êtes cette société ? Connectez-vous pour modifier la page.</a></small></p>`);
+  if (!user && state.page) main.insertAdjacentHTML("beforeend", `<p class="vtc-empty vtc-login"><small><a href="#" data-admin-login>Vous êtes cette société ? Connectez-vous pour modifier la page.</a></small></p>`);
 })();
 if (window.__vtcPreviewUser) started(window.__vtcPreviewUser); else onAuthStateChanged(auth, started);
-main.addEventListener("click", (e) => { if (e.target.closest("[data-admin-login]")) { e.preventDefault(); signInWithPopup(auth, new GoogleAuthProvider()).catch((error) => alert(error.message)); } });
+main.addEventListener("click", (e) => { if (e.target.closest("[data-admin-login]")) { e.preventDefault(); signInWithPopup(auth, new GoogleAuthProvider()).catch((error) => toast(error.message)); } });

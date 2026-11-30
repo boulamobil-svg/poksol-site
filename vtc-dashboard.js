@@ -182,9 +182,11 @@ const PANELS = {
     return `
       ${closedBanner()}
       <div class="dashboard-stats">${stat("Page publique", d.page.enabled ? '<span class="vtc-state is-live">En ligne</span>' : '<span class="vtc-state is-warn">Désactivée</span>')}${stat("Actualités", d.posts.length)}${stat("Note des clients", d.rating ? `★ ${d.rating.average} <small class="vtc-muted">(${d.rating.count})</small>` : "—")}</div>
-      ${card("Votre page", `<p>Elle se modifie <strong>sur la page elle-même</strong> : ouvrez-la, vous y verrez des crayons sur chaque bloc (photo de couverture, présentation, services, horaires, coordonnées, actualités).</p>
+      ${card("Votre page", `<p>Elle se modifie <strong>sur la page elle-même</strong> : ouvrez-la, vous y verrez ce qu'il reste à compléter et un crayon sur chaque bloc.</p>
         <div class="quick-links"><a href="${esc(url)}" target="_blank" rel="noopener">Ouvrir et modifier ma page</a>${state.admin?.open ? `<a href="#" data-do="togglePage" data-enabled="${d.page.enabled ? "1" : "0"}">${d.page.enabled ? "Désactiver la page" : "Mettre la page en ligne"}</a>` : ""}</div>
-        <p class="vtc-note">Adresse à partager : <code>${esc(url)}</code>. Le bouton « Réserver » de la page mène à votre formulaire.</p>`, "poksol.com/vtc")}`;
+        <p class="vtc-note">Adresse à partager : <code>${esc(url)}</code>. Le bouton « Réserver » de la page mène à votre formulaire.</p>
+        <div class="quick-links"><a href="#" data-copy-link="${esc(url)}">Copier le lien</a></div>
+        <div class="vtc-qr" data-qr="${esc(url)}" role="img" aria-label="QR code de votre page"></div>`, "poksol.com/vtc")}`;
   },
 
   async team() {
@@ -339,6 +341,17 @@ async function clientPanel(id) {
     <p class="vtc-note">Les notes internes et la fusion de doublons se font dans l'application.</p>`;
 }
 
+/* Le QR code d'une adresse, dessiné dans le navigateur (le même module que le menu des restaurants). */
+async function drawQr(element) {
+  try {
+    const { qrcode } = await import("./vendor/qrcode-generator.mjs");
+    const qr = qrcode(0, "M");
+    qr.addData(element.dataset.qr);
+    qr.make();
+    element.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+  } catch { element.remove(); }
+}
+
 /* ---- la navigation */
 async function show(tab, params) {
   state.tab = tab;
@@ -348,6 +361,7 @@ async function show(tab, params) {
   panel.innerHTML = alert("Chargement…");
   try {
     panel.innerHTML = tab === "client" ? await clientPanel(params) : await PANELS[tab]();
+    panel.querySelectorAll("[data-qr]").forEach(drawQr);
   } catch (error) {
     panel.innerHTML = error.status === 403 ? notAdminHtml() : `<section class="platform-card"><p class="eyebrow">Indisponible</p><h2>Impossible de charger cette section</h2><p class="alert-note">${esc(error.message)}</p><div class="quick-links"><button class="ghost-action" type="button" onclick="location.reload()">Réessayer</button></div></section>`;
   }
@@ -363,6 +377,8 @@ root.addEventListener("click", async (e) => {
   if (tab) return show(tab.dataset.tab);
   const link = e.target.closest("[data-tab-link]");
   if (link) { e.preventDefault(); return show(link.dataset.tabLink); }
+  const copy = e.target.closest("[data-copy-link]");
+  if (copy) { e.preventDefault(); return navigator.clipboard.writeText(copy.dataset.copyLink).then(() => toast("Lien copié."), () => toast("Copiez l'adresse affichée au-dessus.")); }
   const client = e.target.closest("[data-client]");
   if (client) { e.preventDefault(); return show("client", client.dataset.client); }
   const open = e.target.closest("[data-open]");
